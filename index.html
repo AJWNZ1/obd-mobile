@@ -96,7 +96,7 @@ input,select{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 
     <div class="row" style="margin-top:10px"><button id="bFill" class="pri">Save fill-up</button><span class="muted">If connected, it also reads the odometer and fuel counter.</span></div>
   </div>
   <div class="card"><h2>Fill-ups</h2><div class="scroll"><table id="fills"></table></div>
-    <p class="muted">Pump L/100 km needs two fills to the click in a row. "Counter check" compares the ECU fuel counter (16CC, 0.5 L steps, suspected) with the litres you pumped: 1.00 means it matches.</p></div>
+    <p class="muted">Pump L/100 km needs two fills to the click in a row. "Counter" shows how far ID 16CC moved per litre pumped, while we work out what it counts.</p></div>
 </section>
 
 <section id="codes">
@@ -165,13 +165,13 @@ const KNOWN = [
  ["00FF","Ignition cycles","","c",b=>b.length>=8?u(b,4,2):null],
  ["00FF","OBD drive cycles","","c",b=>b.length>=8?u(b,6,2):null],
  ["F431","Km since codes cleared","km","c",b=>u(b,0,2)],
- ["16CC","Fuel used (0.5 L steps)","L","s",b=>u(b,0,2)*0.5],
+ ["16CC","Counter (not fuel: tested)","","s",b=>u(b,0,2)],
  ["02A7","Event counter A","","s",b=>b.length>=32?u(b,4,4,true):null],
  ["02A7","Event km stamp 1","km","s",b=>b.length>=32?u(b,20,4,true):null],
  ["02A7","Event km stamp 2","km","s",b=>b.length>=32?u(b,28,4,true):null],
  ["1151","Start counter (subset?)","","s",b=>u(b,0,2)],
  ["1152","Start counter (subset?)","","s",b=>u(b,0,2)],
- ["124A","Counter (subset of starts?)","","s",b=>u(b,0,4)],
+ ["124A","Counter (rises faster than starts)","","s",b=>u(b,0,4)],
 ];
 const KNOWN_IDS = [...new Set(KNOWN.map(k=>k[0]))];
 
@@ -430,7 +430,7 @@ function renderKnown(){
     return `<tr><td>${esc(k[1])}<div class="muted">${esc(k[0])}</div></td><td class="n">${v==null?"–":esc(v.toLocaleString())} ${esc(k[2])}</td><td class="n">${esc(ch)}</td><td><span class="tag ${k[3]}">${k[3]==="c"?"confirmed":"suspected"}</span></td></tr>`; }).join("");
   let msg = `Latest: ${a.time} (${a.kind||"full"}).`;
   if (b){ const km = (va[0]??0)-(vb[0]??0), L=(va[6]??0)-(vb[6]??0);
-    msg += ` Since ${b.time}: ${km} km, ${(va[2]??0)-(vb[2]??0)} starts` + (km>20 && L>0 ? `, fuel counter ${L.toFixed(1)} L ≈ ${(L/km*100).toFixed(1)} L/100 km (suspected scale)` : "") + "."; }
+    msg += ` Since ${b.time}: ${km} km, ${(va[2]??0)-(vb[2]??0)} starts` + "."; }
   $("since").textContent = msg;
 }
 
@@ -446,7 +446,7 @@ $("bFill").onclick = async () => {
 function renderFills(){
   const f = store.get("fills",[]);
   if (!f.length){ $("fills").innerHTML = `<tr><td class="muted">No fill-ups yet.</td></tr>`; return; }
-  $("fills").innerHTML = `<tr><th>Date</th><th class="n">Km</th><th class="n">Litres</th><th class="n">L/100 km</th><th class="n">Counter check</th></tr>` + f.map((x,i)=>{
+  $("fills").innerHTML = `<tr><th>Date</th><th class="n">Km</th><th class="n">Litres</th><th class="n">L/100 km</th><th class="n">Counter</th></tr>` + f.map((x,i)=>{
     const p=f[i-1]; let eco="", chk="";
     if (p && x.full && p.full && x.km>p.km){ eco=(x.litres/(x.km-p.km)*100).toFixed(1); if (x.counter!=null && p.counter!=null) chk=((x.counter-p.counter)/x.litres).toFixed(2); }
     return `<tr><td>${esc(x.time.slice(0,10))}${x.note?`<div class="muted">${esc(x.note)}</div>`:""}</td><td class="n">${esc(x.km)}</td><td class="n">${x.litres.toFixed(2)}${x.full?"":" (part)"}</td><td class="n">${eco}</td><td class="n">${chk}</td></tr>`; }).join("");
