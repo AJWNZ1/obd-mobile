@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b0f14">
+<title>OBD Mobile</title>
+<style>
+/* VOICE: workshop tool, calm and exact. IDEA: a scan tool's screen. PICTURE: the live tiles and the known-values readout.
+   COLOUR: near-black ground, white text, signal amber for action, red for faults. TYPE: system UI, tabular numbers. LAYOUT: one column, big targets. */
+:root{--bg:#0b0f14;--panel:#141a22;--line:#26303c;--ink:#eef2f6;--dim:#8a97a6;--acc:#ffb020;--ok:#38c172;--bad:#ff5a52;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,Roboto,"Segoe UI",sans-serif;overflow-x:clip;padding-bottom:40px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 14px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+h1{font-size:19px;margin:0 auto 0 0;font-weight:700}
+.pill{font-size:13px;padding:4px 10px;border-radius:99px;background:var(--line);color:var(--dim)}
+.pill.ok{background:#123522;color:var(--ok)}.pill.bad{background:#3a1513;color:var(--bad)}.pill.busy{background:#3a2a08;color:var(--acc)}
+button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);color:#1b1300;border-color:var(--acc);font-weight:700}
+button:disabled{opacity:.45}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:8px 14px;border-bottom:1px solid var(--line)}
+nav button{flex:none;min-height:40px;border-radius:99px;padding:6px 14px}
+nav button.on{background:var(--ink);color:var(--bg)}
+main{padding:12px 14px;max-width:820px;margin:0 auto}
+section{display:none}section.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px}
+.card h2{font-size:15px;margin:0 0 8px;color:var(--dim);font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.tile .l{font-size:13px;color:var(--dim)}.tile .v{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .v small{font-size:13px;color:var(--dim);font-weight:400;margin-left:3px}
+.tile.sel{border-color:var(--acc)}
+.bar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;background:var(--acc)}
+.fig{position:relative;height:200px}.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--dim);font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tag{font-size:12px;padding:2px 7px;border-radius:99px;background:var(--line);color:var(--dim);white-space:nowrap}
+.tag.c{background:#123522;color:var(--ok)}.tag.s{background:#3a2a08;color:var(--acc)}
+.code{font-family:ui-monospace,Consolas,monospace;font-weight:700;color:#ffb3ad}
+.muted{color:var(--dim);font-size:14px}
+.prog{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:8px 0}.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+label{display:block;font-size:14px;color:var(--dim);margin:8px 0 4px}
+input,select{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:#0e1319;color:var(--ink)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chk{display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--ink)}.chk input{width:22px;min-height:22px}
+#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;display:none;max-width:92vw}
+.scroll{overflow-x:auto}
+@media(prefers-reduced-motion:reduce){.prog i{transition:none}}
+</style></head><body>
+<header>
+  <div class="row"><h1>OBD Mobile</h1><span id="st" class="pill">Not connected</span></div>
+  <div class="row" style="margin-top:8px">
+    <button id="bConn" class="pri">Connect adapter</button>
+    <button id="bDemo">Demo</button>
+    <button id="bDisc" disabled>Disconnect</button>
+    <span id="veh" class="muted"></span>
+  </div>
+</header>
+<nav id="tabs">
+  <button data-t="live" class="on">Live</button><button data-t="snap">Snapshot</button><button data-t="fuel">Fuel</button>
+  <button data-t="codes">Codes</button><button data-t="info">Info</button><button data-t="data">Data</button>
+</nav>
+<main>
+<section id="live" class="on">
+  <div class="row" style="margin-bottom:10px">
+    <button id="bLive" class="pri" disabled>Start live</button>
+    <button id="bRec" disabled>Record</button>
+    <span id="liveInfo" class="muted"></span>
+  </div>
+  <div class="card"><h2>Chart: last 60 s, tap tiles to add or remove</h2><div class="fig"><canvas id="cv"></canvas></div><div id="leg" class="muted"></div></div>
+  <div id="tiles" class="tiles"><p class="muted">Connect, then start live to see the readings this car supports.</p></div>
+</section>
+
+<section id="snap">
+  <div class="card">
+    <h2>Take a snapshot (ignition on, engine off)</h2>
+    <div class="row"><button id="bQuick" class="pri" disabled>Quick: known values</button><button id="bFull" disabled>Full: every ID</button></div>
+    <div class="prog"><i id="sProg"></i></div><div id="sMsg" class="muted">Quick takes a few seconds. Full reads every ID found on this car (about a minute) and matches the laptop's snapshot file.</div>
+  </div>
+  <div class="card"><h2>Known values: latest snapshot vs the one before</h2><div class="scroll"><table id="known"></table></div><p id="since" class="muted"></p></div>
+</section>
+
+<section id="fuel">
+  <div class="card">
+    <h2>Log a fill-up</h2>
+    <div class="grid2">
+      <div><label for="fL">Litres</label><input id="fL" type="number" step="0.01" inputmode="decimal" placeholder="58.37"></div>
+      <div><label for="fKm">Odometer, km</label><input id="fKm" type="number" inputmode="numeric" placeholder="read from car"></div>
+      <div><label for="fCost">Cost, $ (optional)</label><input id="fCost" type="number" step="0.01" inputmode="decimal"></div>
+      <div><label for="fNote">Note</label><input id="fNote" placeholder="e.g. Z Ferrymead"></div>
+    </div>
+    <label class="chk"><input id="fFull" type="checkbox" checked> Filled to the click</label>
+    <div class="row" style="margin-top:10px"><button id="bFill" class="pri">Save fill-up</button><span class="muted">If connected, it also reads the odometer and fuel counter.</span></div>
+  </div>
+  <div class="card"><h2>Fill-ups</h2><div class="scroll"><table id="fills"></table></div>
+    <p class="muted">Pump L/100 km needs two fills to the click in a row. "Counter check" compares the ECU fuel counter (16CC, 0.5 L steps, suspected) with the litres you pumped: 1.00 means it matches.</p></div>
+</section>
+
+<section id="codes">
+  <div class="card"><h2>Fault codes (read only)</h2>
+    <div class="row"><button id="bCodes" class="pri" disabled>Read codes</button></div>
+    <div id="codeOut" class="muted" style="margin-top:10px">Reads stored and pending OBD codes, plus the engine and DSG fault memory with status. This page never clears codes.</div></div>
+</section>
+
+<section id="info">
+  <div class="card"><h2>Vehicle and ECU information</h2>
+    <div class="row"><button id="bInfo" class="pri" disabled>Read info</button></div>
+    <div class="scroll"><table id="infoT" style="margin-top:10px"></table></div></div>
+</section>
+
+<section id="data">
+  <div class="card"><h2>Saved on this phone</h2><p id="dataSum" class="muted"></p>
+    <div class="row">
+      <button id="eSnap">Export snapshots (.jsonl)</button><button id="eFill">Export fill-ups (.csv)</button><button id="eLog">Export live log (.csv)</button>
+    </div>
+    <p class="muted">Snapshot exports use the laptop format: put the file in the discovery folder as <code>VIN_engine_snapshots.jsonl</code> (or append its lines) and run analyse.</p></div>
+  <div class="card"><h2>ID list for full snapshots</h2>
+    <p id="didSum" class="muted"></p>
+    <label for="impDids">Import a sweep file from the laptop (…_engine_dids.json) for another car</label>
+    <input id="impDids" type="file" accept=".json,application/json">
+  </div>
+  <div class="card"><h2>Housekeeping</h2><div class="row"><button id="bClear">Delete all saved data</button></div><p id="clearMsg" class="muted"></p></div>
+</section>
+</main>
+<div id="toast"></div>
+
+<script>
+{
+/* ===================== data ===================== */
+const T6_DIDS = "00FE 00FF 0100 0102 0103 0104 0105 0106 0108 02A7 02A8 02EB 02ED 02EE 02EF 02FF 0407 0408 040F 04FC 04FE 0600 0601 0927 0937 1002 1003 1004 1006 1007 1009 100A 1010 1017 101A 101B 101C 101E 1028 102A 102B 103E 103F 1059 105A 105C 105F 1060 1061 1062 107A 1097 1098 10BE 10C1 10C2 10C3 10C4 10C5 10C6 10C7 10D3 10D6 10DB 10DE 10E0 10E2 10E3 10E4 10E5 10EA 10EB 10EC 10ED 1124 1125 112A 1130 1135 1136 1139 113A 113C 113E 1142 1145 1146 1147 1148 1149 114A 114F 1150 1151 1152 1157 1158 115B 115C 115D 115E 115F 1160 1161 118D 118E 118F 1190 1191 119D 11A0 11A1 11A2 11A3 11A4 11AB 11AC 11AD 11B8 11B9 11BA 11BB 11BC 11BD 11BE 11C2 11CC 11CE 11CF 11D1 11D2 11D5 11D7 11E0 11F0 11F1 1205 1206 120B 120D 1219 121C 1221 1222 1223 1224 1225 122C 122D 122E 122F 1230 1231 1236 1237 1238 1239 123A 123B 123C 1247 1248 1249 124A 126B 126C 126E 1270 1272 1274 1278 1279 127D 1282 128A 128C 1290 1291 1295 129C 12A0 12A1 12A2 12A4 12A7 12AA 12AC 12AD 12B0 12B8 12BD 12C0 12C2 12C5 12C6 12C8 12D0 12D2 12D5 12E2 12E3 12E9 12EB 12EC 12F0 12F6 12F7 12F8 1305 1307 1309 130C 130D 1315 1316 1317 131B 131C 131D 1323 132B 132C 132D 132E 1330 1331 1337 1338 133B 133C 133E 133F 1340 1341 1369 136A 136E 1373 137C 1385 1387 1391 1394 13A0 13AB 13B7 13BE 13F4 1458 1459 145A 145B 145C 1460 1464 146D 1471 1474 1475 1477 1480 1481 1490 14A1 14AF 14B4 14CB 14E7 14F9 1507 150C 150D 1510 1514 1518 152C 1530 1534 1538 1563 1564 1565 1566 1588 15A4 15A6 15A7 15CF 15D1 1605 1620 1622 1688 16A2 16A3 16AA 16AB 16CC 16CD 16D3 16D4 16D5 16DA 16FE 1761 1762 1763 2001 2096 3FBD 3FBE 3FBF F15B F17C F17E F186 F187 F189 F18C F190 F191 F197 F19E F1A2 F1A3 F1A5 F1AA F1AB F1AD F1DF F1F0 F1F4 F400 F401 F403 F404 F405 F406 F407 F40C F40D F40E F40F F410 F411 F413 F415 F41C F41F F420 F421 F423 F42E F430 F431 F433 F434 F43C F43E F440 F441 F442 F443 F444 F445 F446 F447 F449 F44A F44C F451 F456 F600 F601 F602 F620 F621 F635 F63D F640 F641 F642 F660 F680 F6A0 F6A2 F6A3 F6A4 F6A5 F800 F802 F804 F806 F808 F80A".split(" ");
+const DEMO_VALUES = {"00FF": "002342C7316512D4", "0100": "00", "0102": "00", "0103": "00", "0104": "0000", "0105": "00", "0106": "00", "0108": "00", "02A7": "00000000640000002F0100000000000000000000BD9B020000000000919802000000000000001700150000000900090000000E000E0000000E003300000000002B0800002B080000", "02A8": "01000000000000004394020000000000000000000000000004000000100000000E0000002D0000002A08000000000000", "02ED": "040001DB00000000", "02EE": "00F80000000000000000", "02EF": "000000000000", "02FF": "530000000000000067DB0000000000010F02", "0407": "00010001000100010001", "0408": "00010001000100010001", "040F": "00640064006400640064", "04FC": "000000", "04FE": "000000", "0600": "01190013432401080000", "0601": "0A", "0927": "01", "0937": "00", "1002": "0000", "1003": "0000", "1004": "FF0C", "1006": "06", "1007": "00", "1009": "00", "100A": "00000000", "1010": "0000", "1017": "0A8C", "101A": "0000", "101B": "0000", "101C": "0000", "101E": "00", "1028": "5092", "102A": "0E67", "102B": "0739", "103E": "00", "103F": "08", "1059": "0000", "105A": "0264", "105C": "0000", "105F": "00", "1060": "00", "1061": "00", "1062": "00", "107A": "01", "1097": "0000", "1098": "03", "10BE": "0000", "10C1": "0000", "10C2": "81", "10C3": "28", "10C4": "FF", "10C5": "FF", "10C6": "00", "10C7": "0000", "10D3": "0002", "10D6": "FF96", "10DB": "0000", "10DE": "0000", "10E0": "00029BCA", "10E2": "00", "10E3": "00", "10E4": "00", "10E5": "00", "10EA": "FF8B", "10EB": "0241", "10EC": "0000", "10ED": "155E", "1124": "0000", "1125": "0000", "112A": "02", "1130": "03E8", "1135": "0E93", "1136": "3DA8", "1139": "4000", "113A": "424B", "113C": "8000", "113E": "FFFF", "1142": "0000", "1145": "0000", "1146": "0000", "1147": "0000", "1148": "0000", "1149": "0000", "114A": "0000", "114F": "FFFF", "1150": "FFFF", "1151": "B11A", "1152": "725B", "1157": "FFEA", "1158": "FFE4", "115B": "3E", "115C": "2710", "115D": "00C3", "115E": "0139", "115F": "0084", "1160": "0A2EDBA6", "1161": "0730", "118D": "80", "118E": "80", "118F": "80", "1190": "80", "1191": "80", "119D": "0000", "11A0": "0000", "11A1": "0000", "11A2": "0053", "11A3": "04", "11A4": "199A", "11AB": "0000", "11AC": "0000", "11AD": "0040", "11B8": "FFF0", "11B9": "00", "11BA": "4BC8", "11BB": "30D4", "11BC": "00", "11BD": "0C3D", "11BE": "0047", "11C2": "1841", "11CC": "0064", "11CE": "140D", "11CF": "0ACB", "11D1": "0ACB", "11D2": "FF61", "11D5": "19CE", "11D7": "2000", "11E0": "FEF0", "11F0": "3074", "11F1": "0EF1", "1205": "0000", "1206": "0000", "120B": "7D10", "120D": "08E8", "1219": "1353", "121C": "0248", "1221": "0000", "1222": "0000", "1223": "FF74", "1224": "0000", "1225": "FFE1", "122C": "0000", "122D": "0000", "122E": "0000", "122F": "0000", "1230": "E0C0", "1231": "1F40", "1236": "0006", "1237": "10", "1238": "01", "1239": "06", "123A": "0000", "123B": "00", "123C": "0000", "1247": "0000", "1248": "00", "1249": "000031C7", "124A": "000004CF", "126B": "00", "126C": "00", "126E": "1403", "1270": "0000", "1272": "3146", "1274": "1808", "1278": "00", "1279": "FF", "127D": "0000", "1282": "3146", "128A": "87", "128C": "00000000", "1290": "95CF", "1291": "87", "1295": "2710", "129C": "5B", "12A0": "0290", "12A1": "0D68", "12A2": "0194", "12A4": "0E6B", "12A7": "031E", "12AA": "0131", "12AC": "0000", "12AD": "0000", "12B0": "0000", "12B8": "00EB", "12BD": "000000", "12C0": "00D9", "12C2": "B2", "12C5": "88", "12C6": "C7", "12C8": "EB", "12D0": "00EB", "12D2": "00", "12D5": "00", "12E2": "00EB", "12E3": "00", "12E9": "00D1", "12EB": "03", "12EC": "00EB", "12F0": "0000", "12F6": "02", "12F7": "00", "12F8": "68", "1305": "018286", "1307": "00EB", "1309": "00", "130C": "00", "130D": "00", "1315": "00", "1316": "00", "1317": "00EB", "131B": "41", "131C": "0002", "131D": "00", "1323": "A7", "132B": "00", "132C": "20", "132D": "00", "132E": "00", "1330": "00", "1331": "02", "1337": "0001", "1338": "05", "133B": "00EB", "133C": "00EB", "133E": "04", "133F": "0007A120", "1340": "FFF85EE0", "1341": "4882", "1369": "0000", "136A": "0000", "136E": "0E00", "1373": "0E00", "137C": "03", "1385": "0000", "1387": "155D", "1391": "00", "1394": "0DCC", "13A0": "87", "13AB": "00", "13B7": "00", "13BE": "00", "13F4": "7AA1", "1458": "02", "1459": "00", "145A": "08", "145B": "00", "145C": "18", "1460": "00000000", "1464": "00000000", "146D": "00", "1471": "00", "1474": "00", "1475": "01", "1477": "00", "1480": "000000", "1481": "000000", "1490": "56CC", "14A1": "FFFFFEE2", "14AF": "00", "14B4": "0E10", "14CB": "00", "14E7": "0E", "14F9": "7B", "1507": "0000", "150C": "0000", "150D": "0000", "1510": "00", "1514": "04", "1518": "73", "152C": "0000", "1530": "0000", "1534": "0000", "1538": "0009", "1563": "0000", "1564": "0000", "1565": "0000", "1566": "0000", "1588": "00", "15A4": "0000", "15A6": "00", "15A7": "0020", "15CF": "FF06", "15D1": "0002", "1605": "00", "1620": "00", "1622": "01", "1688": "00", "16A2": "6656", "16A3": "F59F", "16AA": "4336", "16AB": "00", "16CC": "90E3", "16CD": "085B", "16D3": "00", "16D4": "00", "16D5": "00", "16DA": "02", "16FE": "41", "1761": "00", "1762": "00", "1763": "0000", "2001": "00", "2096": "FF", "3FBD": "", "F15B": "1808200000062C000C001808200000062C000C001808200000062C000C001808200000062C000C001808200000062C000C00", "F17E": "454C4830332D2D2D", "F186": "01", "F187": "30364A3930363032314143", "F189": "32303332", "F18C": "3030303030303030303030303030", "F190": "5756315A5A5A37485A4B48303037393430", "F191": "30364A3930373330394320", "F197": "322E306C20523420542D465349", "F19E": "45565F45434D323054465330313130364A393036303231414300", "F1A2": "303031303035", "F1A3": "483033", "F1A5": "0624662C000C", "F1AA": "4A36323320", "F1AB": "30323132", "F1AD": "434A4B42", "F1DF": "40", "F1F4": "4D454431372043422E30322E30312E3032204331302E30332020202020", "F400": "BE1FA813", "F401": "0007E100", "F403": "0000", "F404": "00", "F405": "5D", "F406": "80", "F407": "80", "F40C": "0000", "F40D": "00", "F40E": "80", "F40F": "53", "F410": "0045", "F411": "29", "F413": "03", "F415": "5BFF", "F41C": "06", "F41F": "0000", "F420": "A005B015", "F421": "0000", "F423": "0045", "F42E": "00", "F430": "B5", "F431": "0D1C", "F433": "61", "F434": "00007FFF", "F43C": "0271", "F43E": "0271", "F440": "FED08400", "F441": "0007E1E1", "F442": "2FDA", "F443": "0000", "F444": "FFFF", "F445": "0F", "F446": "3E", "F447": "29", "F449": "25", "F44A": "25", "F44C": "0A", "F451": "01", "F456": "80", "F600": "C0000001", "F601": "8305AB052004FFFF018905B2562004FFFF018485FF95F32F0CCF", "F602": "0510005A000004B002910A200214D1280602900A031E000004C902810A14510000145102820A14511451242E", "F620": "80000809", "F621": "842F3B372710FFFF", "F635": "819C073FF380076E35809C073FF380076E", "F63D": "80050000000000003D882400010001FFFF", "F640": "C0000001", "F641": "851620051D7EFFFF", "F642": "90140062000005B0", "F660": "00000001", "F680": "00000001", "F6A0": "78000000", "F6A2": "0B2400010000FFFFA20C2400000000FFFF", "F6A3": "0B2400010000FFFFA30C2400010000FFFF", "F6A4": "0B2400010000FFFFA40C2400000000FFFF", "F6A5": "0B2400010000FFFFA50C2400000000FFFF", "F800": "55400000", "F802": "015756315A5A5A37485A4B48303037393430", "F804": "0130364A39303630323141432032303332", "F806": "01069D5DD9", "F808": "1412D431651193119C00000000127912D4000000001AFC12D4000000000000000014DC12D400000000", "F80A": "0145434D002D456E67696E65436F6E74726F6C0000"};
+const SVC = ["e7810a71-73ae-499d-8c15-faa9aef0c3f2","0000fff0-0000-1000-8000-00805f9b34fb","0000ffe0-0000-1000-8000-00805f9b34fb","0000ae30-0000-1000-8000-00805f9b34fb","000018f0-0000-1000-8000-00805f9b34fb"];
+const ENGINE = [0x7E0,0x7E8], DSG = [0x7E1,0x7E9];
+const TWO = new Set([0x0C,0x10,0x42,0x1F,0x23,0x43,0x44,0x3C,0x3E,0x21,0x31,0x4D,0x4E]);
+const PLEN = p => p===0x34 ? 4 : TWO.has(p) ? 2 : 1;
+const CH = [
+ ["rpm",0x0C,"Engine speed","rpm",0,7000,0,d=>(256*d[0]+d[1])/4],
+ ["speed",0x0D,"Speed","km/h",0,200,0,d=>d[0]],
+ ["throttle",0x11,"Throttle","%",0,100,0,d=>d[0]*100/255],
+ ["pedal",0x49,"Pedal","%",0,100,0,d=>d[0]*100/255],
+ ["load",0x04,"Load","%",0,100,0,d=>d[0]*100/255],
+ ["map",0x0B,"Manifold","kPa",0,255,0,d=>d[0]],
+ ["maf",0x10,"Air flow","g/s",0,250,1,d=>(256*d[0]+d[1])/100],
+ ["timing",0x0E,"Timing","°",-10,50,1,d=>d[0]/2-64],
+ ["stft1",0x06,"Short trim","%",-25,25,1,d=>(d[0]-128)*100/128],
+ ["ltft1",0x07,"Long trim","%",-25,25,1,d=>(d[0]-128)*100/128],
+ ["lambda",0x34,"Lambda","λ",.7,1.3,3,d=>(256*d[0]+d[1])*2/65536],
+ ["lambda_cmd",0x44,"Lambda target","λ",.7,1.3,3,d=>(256*d[0]+d[1])*2/65536],
+ ["rail",0x23,"Rail pressure","bar",0,250,0,d=>(256*d[0]+d[1])/10],
+ ["coolant",0x05,"Coolant","°C",-40,130,0,d=>d[0]-40],
+ ["iat",0x0F,"Intake air","°C",-40,100,0,d=>d[0]-40],
+ ["oil",0x5C,"Oil","°C",-40,150,0,d=>d[0]-40],
+ ["cat",0x3C,"Cat temp","°C",0,1000,0,d=>(256*d[0]+d[1])/10-40],
+ ["baro",0x33,"Baro","kPa",70,110,0,d=>d[0]],
+ ["ecu_v",0x42,"ECU volts","V",10,16,2,d=>(256*d[0]+d[1])/1000],
+].map(a=>({k:a[0],pid:a[1],l:a[2],u:a[3],lo:a[4],hi:a[5],dp:a[6],f:a[7]}));
+const u = (b,o,n,le) => { let v=0; for (let i=0;i<n;i++) v = v*256 + b[le ? o+n-1-i : o+i]; return v; };
+const KNOWN = [
+ ["10E0","Odometer","km","c",b=>u(b,0,4)],
+ ["1160","Total distance (ECU)","km","c",b=>+(u(b,0,4)/1000).toFixed(1)],
+ ["1249","Engine starts","","c",b=>u(b,0,4)],
+ ["00FF","Ignition cycles","","c",b=>b.length>=8?u(b,4,2):null],
+ ["00FF","OBD drive cycles","","c",b=>b.length>=8?u(b,6,2):null],
+ ["F431","Km since codes cleared","km","c",b=>u(b,0,2)],
+ ["16CC","Fuel used (0.5 L steps)","L","s",b=>u(b,0,2)*0.5],
+ ["02A7","Event counter A","","s",b=>b.length>=32?u(b,4,4,true):null],
+ ["02A7","Event km stamp 1","km","s",b=>b.length>=32?u(b,20,4,true):null],
+ ["02A7","Event km stamp 2","km","s",b=>b.length>=32?u(b,28,4,true):null],
+ ["1151","Start counter (subset?)","","s",b=>u(b,0,2)],
+ ["1152","Start counter (subset?)","","s",b=>u(b,0,2)],
+ ["124A","Counter (subset of starts?)","","s",b=>u(b,0,4)],
+];
+const KNOWN_IDS = [...new Set(KNOWN.map(k=>k[0]))];
+
+/* ===================== helpers ===================== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hex2b = h => { const a=[]; for (let i=0;i+1<h.length;i+=2) a.push(parseInt(h.substr(i,2),16)); return a; };
+const b2hex = b => b.map(x=>x.toString(16).padStart(2,"0")).join("").toUpperCase();
+const h2 = n => n.toString(16).toUpperCase().padStart(2,"0"), h3 = n => n.toString(16).toUpperCase().padStart(3,"0"), h4 = n => n.toString(16).toUpperCase().padStart(4,"0");
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+const nowIso = () => { const d=new Date(), p=n=>String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+const asciiOf = b => { const s = String.fromCharCode(...b.filter(x=>x>=32&&x<127)).trim(); return s.length >= Math.max(2, b.length*0.6) ? s : null; };
+function toast(m){ const t=$("toast"); t.textContent=m; t.style.display="block"; clearTimeout(toast.h); toast.h=setTimeout(()=>t.style.display="none",3500); }
+function status(text, cls){ const s=$("st"); s.textContent=text; s.className="pill "+(cls||""); }
+const store = {
+  get(k,d){ try { const v = localStorage.getItem("obdm."+k); return v ? JSON.parse(v) : d; } catch(e){ return d; } },
+  set(k,v){ try { localStorage.setItem("obdm."+k, JSON.stringify(v)); return true; } catch(e){ toast("Couldn't save on this phone"); return false; } }
+};
+
+/* ===================== transport: Web Bluetooth ===================== */
+class BleLink {
+  constructor(){ this.buf=""; this.q=Promise.resolve(); this.silent=0; this.enc=new TextEncoder(); this.dec=new TextDecoder(); }
+  async pick(){
+    const filters = ["IOS-Vlink","Android-Vlink","Vlink","vLink","V-LINK","OBD","OBDII","iCar"].map(n=>({namePrefix:n}));
+    this.dev = await navigator.bluetooth.requestDevice({filters, optionalServices:SVC});
+    this.name = this.dev.name || "adapter";
+    this.dev.addEventListener("gattserverdisconnected", () => { this.lost = true; });
+  }
+  async open(){
+    this.lost = false;
+    const srv = await this.dev.gatt.connect();
+    let rx=null, tx=null;
+    for (const s of SVC){
+      try {
+        const sv = await srv.getPrimaryService(s), cs = await sv.getCharacteristics();
+        rx = cs.find(c=>c.properties.notify||c.properties.indicate); tx = cs.find(c=>c.properties.write||c.properties.writeWithoutResponse);
+        if (rx && tx) break;
+      } catch(e){}
+    }
+    if (!rx || !tx) throw new Error("This adapter's serial service wasn't found");
+    this.rx=rx; this.tx=tx; this.resp = !!tx.properties.write;
+    rx.addEventListener("characteristicvaluechanged", e => { this.buf += this.dec.decode(e.target.value); if (this.buf.includes(">") && this.wake) this.wake(); });
+    await rx.startNotifications();
+  }
+  query(cmd, timeout=3000){
+    const run = async () => {
+      if (this.lost || !this.dev.gatt.connected) throw new Error("link lost");
+      this.buf=""; const data = this.enc.encode(cmd+"\r");
+      for (let i=0;i<data.length;i+=20){ const c=data.slice(i,i+20); if (this.resp) await this.tx.writeValueWithResponse(c); else await this.tx.writeValueWithoutResponse(c); }
+      const got = await new Promise(res => { this.wake = ()=>res(true); setTimeout(()=>res(false), timeout); });
+      this.wake = null;
+      if (!got && !this.buf.trim()){ if (++this.silent >= 2) throw new Error("adapter stopped answering"); } else this.silent = 0;
+      return this.buf.replace(/>/g,"").trim();
+    };
+    const p = this.q.then(run, run); this.q = p.catch(()=>{}); return p;
+  }
+  close(){ try { this.dev.gatt.disconnect(); } catch(e){} }
+}
+
+/* ===================== transport: demo (a T6 on the bench) ===================== */
+class DemoLink {
+  constructor(){ this.name="Demo T6"; this.hdr="7DF"; this.t0=Date.now(); }
+  async pick(){} async open(){} close(){}
+  st(){ const t=(Date.now()-this.t0)/1000, dr=(Math.sin(t/7)+1)/2, r=Math.random;
+    return {rpm:850+3200*dr**1.5+(r()-.5)*40, spd:dr*95, thr:dr*80+3, cool:Math.min(92,60+t/4), maf:2+dr*40, ltft:24-dr*20, stft:(r()-.5)*4}; }
+  frames(h){ const n=h.length/2; if (n<=7) return h; const out=[h3(n),"0:"+h.slice(0,12)]; let rest=h.slice(12), i=1; while(rest){ out.push((i%16).toString(16).toUpperCase()+":"+rest.slice(0,14).padEnd(14,"A")); rest=rest.slice(14); i++; } return out.join("\r"); }
+  pidBytes(p){ const s=this.st(), w=v=>[(v>>8)&255,v&255];
+    const m={0x0C:w(Math.round(s.rpm*4)),0x0D:[Math.round(s.spd)],0x11:[Math.round(s.thr*2.55)],0x49:[Math.round(s.thr*2.4)],0x04:[Math.round(20+s.thr*.7)],
+      0x10:w(Math.round(s.maf*100)),0x0E:[Math.round((10+64)*2)],0x06:[Math.round(s.stft*1.28+128)],0x07:[Math.round(s.ltft*1.28+128)],
+      0x34:[...w(32700),128,0],0x44:w(32768),0x23:w(Math.round((40+s.thr*1.2)*10)),0x05:[Math.round(s.cool+40)],0x0F:[62],0x3C:w(Math.round((450+40)*10)),
+      0x33:[100],0x42:w(14100),0x31:w(3420),0x4E:w(0),0x30:[195],0x21:w(0),0x1F:w(120)};
+    return m[p]; }
+  async query(c, timeout){ await sleep(25); c=c.toUpperCase().replace(/\s/g,"");
+    if (c.startsWith("ATSH")){ this.hdr=c.slice(4); return "OK"; }
+    if (c==="ATRV") return "12.6V"; if (c==="ATDPN") return "A6"; if (c==="ATDP") return "AUTO, ISO 15765-4 (CAN 11/500)"; if (c==="ATI"||c==="ATZ") return "ELM327 v2.3";
+    if (c.startsWith("AT")) return "OK";
+    if (c==="0902") return this.frames("490201"+b2hex([..."WV1ZZZ7HZKH007940"].map(x=>x.charCodeAt(0))));
+    if (c==="0908") return this.frames("490814"+[4830,12650,4510,4518,0,0,4740,4830,0,0,0,0,6920,4830,0,0,5350,4830,0,0].map(h4).join(""));
+    if (c==="0101") return "41010007E500"; if (c==="03") return "4300"; if (c==="07") return "4700";
+    if (c.startsWith("19")) return "5902FF";
+    if (c.startsWith("22")){ const did=c.slice(2,6); const v = this.hdr==="7E0" ? DEMO_VALUES[did] : null; return v ? this.frames("62"+did+v) : "7F2231"; }
+    if (c.startsWith("01")){ const body=c.slice(2);
+      const pids=[]; for (let i=0;i<body.length;i+=2) pids.push(parseInt(body.slice(i,i+2),16));
+      if (pids.length===1 && pids[0]%32===0){ const sup=new Set(CH.map(x=>x.pid).concat([0x31,0x30,0x21,0x4E,0x1F,0x01])); let bits=0n;
+        for (let p=pids[0]+1;p<=pids[0]+32;p++) if (sup.has(p)) bits |= 1n<<BigInt(31-(p-pids[0]-1)); if ([...sup].some(p=>p>pids[0]+32)) bits|=1n;
+        return "41"+h2(pids[0])+bits.toString(16).toUpperCase().padStart(8,"0"); }
+      let out="41"; for (const p of pids){ const b=this.pidBytes(p); if (b) out+=h2(p)+b2hex(b); }
+      return out.length>2 ? this.frames(out) : "NO DATA"; }
+    return "?"; }
+}
+
+/* ===================== ELM327 / OBD / UDS ===================== */
+function parse(resp){
+  const raw = resp.replace(/\n/g,"\r").split("\r").map(s=>s.trim().replace(/ /g,"").toUpperCase()).filter(Boolean);
+  const frames = raw.filter(s=>s.includes(":"));
+  if (frames.length){
+    let count=null; for (const s of raw){ if (s.includes(":")) break; if (/^[0-9A-F]{1,3}$/.test(s)) count=parseInt(s,16); }
+    let data = frames.map(s=>s.split(":")[1]).join(""); const truncated = count && data.length < count*2;
+    if (count) data = data.slice(0,count*2);
+    return {lines:[data, ...raw.filter(s=>s.startsWith("7F")&&!s.includes(":"))], truncated};
+  }
+  return {lines: raw.filter(s=>/^[0-9A-F]+$/.test(s) && s.length%2===0), truncated:false};
+}
+class Car {
+  constructor(link){ this.link=link; this.cur=null; this.hint="1"; this.dpn="0"; }
+  q(c,t){ return this.link.query(c,t); }
+  async init(full=true){
+    if (full){ await this.q("ATZ",4000); await sleep(600); }
+    for (const c of ["ATE0","ATL0","ATS0","ATH0","ATAT2","ATCAF1"]) await this.q(c,2000);
+    await this.q(full ? "ATSP0" : "ATSP"+this.dpn, 2000); this.cur=null;
+    const r = await this.q("0100", 12000);
+    if (!parse(r).lines.length) throw new Error("Car not answering. Is the ignition on?");
+    if (full){ this.dpn = ((await this.q("ATDPN")).replace("A","").trim()[0]) || "0"; this.proto = await this.q("ATDP"); }
+  }
+  async target(a){ if (this.cur===a) return; await this.q("ATSH"+h3(a[0])); await this.q("ATCRA"+h3(a[1])); this.cur=a; }
+  async req(r, t=2500){
+    const {lines, truncated} = parse(await this.q(r,t)); this.trunc = truncated;
+    const pos = h2(parseInt(r.slice(0,2),16)+0x40);
+    for (const l of lines) if (l.startsWith(pos)) return {ok:true, b:hex2b(l)};
+    for (const l of lines) if (l.startsWith("7F") && l.length>=6 && l.slice(4,6)!=="78") return {ok:false, nrc:parseInt(l.slice(4,6),16)};
+    return {ok:false};
+  }
+  async did(id){
+    const n = typeof id==="string" ? id : h4(id);
+    let r = await this.req("22"+n+this.hint);
+    if (this.hint && this.trunc) r = await this.req("22"+n);
+    if (r.ok && r.b.length>=3 && h2(r.b[1])+h2(r.b[2])===n) return r.b.slice(3);
+    return null;
+  }
+  async pid(p){ const r = await this.req("01"+h2(p)); return r.ok ? r.b.slice(2) : null; }
+  async multi(pids){
+    const r = await this.req("01"+pids.map(h2).join("")); const out={};
+    if (!r.ok) return out; let i=1; const b=r.b;
+    while (i<b.length){ const p=b[i], n=PLEN(p); if (!pids.includes(p) || i+1+n>b.length) break; out[p]=b.slice(i+1,i+1+n); i+=1+n; }
+    return out;
+  }
+  async supported(){
+    const sup=new Set(); for (let base=0; base<=0xC0; base+=0x20){ const d=await this.pid(base); if (!d||d.length<4) break;
+      const bits = ((d[0]<<24)>>>0)+(d[1]<<16)+(d[2]<<8)+d[3]; for (let i=0;i<32;i++) if (bits & (2**(31-i))) sup.add(base+i+1); if (!(bits&1)) break; }
+    return sup;
+  }
+  async vin(){ const r = await this.req("0902",4000); if (!r.ok) return ""; const s = String.fromCharCode(...r.b.slice(3).filter(x=>x>=48&&x<=90)); return s.slice(-17); }
+}
+const dtc = (a,b) => "PCBU"[a>>6] + ((a>>4)&3) + h2(a&15).slice(1) + h2(b);
+const dtcStatus = s => [[1,"failed now"],[4,"pending"],[8,"confirmed"],[0x20,"failed since clear"],[0x80,"warning lamp"]].filter(x=>s&x[0]).map(x=>x[1]).join(", ") || "stored, not active";
+
+/* ===================== app state ===================== */
+let link=null, car=null, busy=false, liveOn=false, rec=false, logRows=[], hist={}, sel=new Set(["rpm","ltft1"]), supported=null, vin="";
+const tabs=$("tabs");
+tabs.addEventListener("click", e => { const b=e.target.closest("button"); if (!b) return; for (const x of tabs.children) x.classList.toggle("on", x===b);
+  for (const s of document.querySelectorAll("main section")) s.classList.toggle("on", s.id===b.dataset.t); if (b.dataset.t==="snap") renderKnown(); if (b.dataset.t==="fuel") renderFills(); if (b.dataset.t==="data") renderData(); });
+function setConnected(on){ for (const id of ["bLive","bRec","bQuick","bFull","bCodes","bInfo","bDisc"]) $(id).disabled = !on; $("bConn").disabled=on; $("bDemo").disabled=on; }
+
+async function guarded(label, fn){
+  if (busy){ toast("Busy, one job at a time"); return; }
+  busy=true; status(label,"busy");
+  try { await fn(); status("Connected: "+link.name,"ok"); }
+  catch(e){ if (/lost|stopped/.test(e.message) && await reconnect()) { toast("Reconnected, try again"); } else { status("Error","bad"); toast(e.message); } }
+  finally { busy=false; }
+}
+async function reconnect(){
+  if (!(link instanceof BleLink)) return false;
+  for (let i=1;i<=5;i++){ status("Reconnecting ("+i+")…","busy"); try { await sleep(i===1?300:1500); await link.open(); car.cur=null; await car.init(false); status("Connected: "+link.name,"ok"); return true; } catch(e){} }
+  status("Connection lost","bad"); return false;
+}
+async function connect(demo){
+  link = demo ? new DemoLink() : new BleLink(); car = new Car(link);
+  try {
+    if (!demo && !navigator.bluetooth) throw new Error("This browser has no Web Bluetooth. Use Chrome on Android, from an https:// address.");
+    status("Choose the adapter…","busy"); await link.pick();
+    status("Connecting…","busy"); await link.open();
+    status("Starting adapter…","busy"); await car.init(true);
+    await car.target(ENGINE);
+    vin = await car.vin(); if (vin.length!==17){ const v = await car.did("F190"); vin = v ? (asciiOf(v)||"") : ""; }
+    $("veh").textContent = (vin || "VIN not read") + (car.proto ? " · "+car.proto.replace(/^AUTO, /,"") : "");
+    setConnected(true); status("Connected: "+link.name,"ok");
+  } catch(e){ status("Not connected","bad"); toast(e.message || String(e)); link=null; car=null; }
+}
+$("bConn").onclick = () => connect(false);
+$("bDemo").onclick = () => connect(true);
+$("bDisc").onclick = () => { liveOn=false; if (link) link.close(); link=null; car=null; setConnected(false); status("Not connected"); };
+
+/* ===================== live ===================== */
+let wake=null;
+async function startLive(){
+  if (busy) return toast("Busy");
+  busy=true; liveOn=true; $("bLive").textContent="Stop live";
+  try { await wake?.release(); wake = await navigator.wakeLock?.request("screen"); } catch(e){}
+  try {
+    await car.target(ENGINE);
+    if (!supported){ status("Checking supported data…","busy"); supported = await car.supported(); }
+    const chans = CH.filter(c=>supported.has(c.pid));
+    $("tiles").innerHTML = chans.map(c=>`<div class="tile${sel.has(c.k)?" sel":""}" data-k="${c.k}"><div class="l">${esc(c.l)}</div><div class="v"><span>–</span><small>${esc(c.u)}</small></div><div class="bar"><i></i></div></div>`).join("");
+    const groups=[]; for (let i=0;i<chans.length;i+=6) groups.push(chans.slice(i,i+6));
+    const t0=performance.now(); let n=0, rt=performance.now(); const latest={};
+    status("Live: "+link.name,"ok");
+    while (liveOn){
+      try {
+        for (const g of groups){ const r = await car.multi(g.map(c=>c.pid)); for (const c of g) if (r[c.pid]) latest[c.k] = c.f(r[c.pid]); n+=g.length; }
+      } catch(e){ if (!await reconnect()) break; await car.target(ENGINE); continue; }
+      const t=(performance.now()-t0)/1000;
+      for (const c of chans){ const v=latest[c.k]; if (v==null) continue; (hist[c.k] ||= []).push([t,v]); while (hist[c.k][0][0] < t-60) hist[c.k].shift();
+        const el=document.querySelector(`.tile[data-k="${c.k}"]`); if (!el) continue; el.querySelector(".v span").textContent = v.toFixed(c.dp);
+        el.querySelector(".bar i").style.width = Math.max(0,Math.min(100,(v-c.lo)/(c.hi-c.lo)*100))+"%"; }
+      if (rec) logRows.push([nowIso(), t.toFixed(2), ...chans.map(c=>latest[c.k]==null?"":+latest[c.k].toFixed(3))]), logRows.cols = chans.map(c=>c.k);
+      if (performance.now()-rt > 2000){ $("liveInfo").textContent = (n/((performance.now()-rt)/1000)).toFixed(1)+" readings/s"+(rec?" · recording "+logRows.length+" rows":""); n=0; rt=performance.now(); }
+      drawChart(t, chans);
+    }
+  } catch(e){ toast(e.message); }
+  liveOn=false; busy=false; $("bLive").textContent="Start live"; try { await wake?.release(); } catch(e){} status(link?"Connected: "+link.name:"Not connected", link?"ok":"");
+}
+$("bLive").onclick = () => liveOn ? (liveOn=false) : startLive();
+$("bRec").onclick = () => { rec=!rec; if (rec) logRows=[]; $("bRec").textContent = rec ? "Stop recording" : "Record"; $("bRec").classList.toggle("pri",rec); toast(rec?"Recording":"Recorded "+logRows.length+" rows; export it from Data"); };
+$("tiles").addEventListener("click", e => { const t=e.target.closest(".tile"); if (!t) return; const k=t.dataset.k; sel.has(k)?sel.delete(k):sel.add(k); t.classList.toggle("sel"); });
+const COL=["#ffb020","#4da3ff","#38c172","#ff5a52","#c38bff","#3fd0d8"];
+function drawChart(T, chans){
+  const cv=$("cv"), r=devicePixelRatio||1, W=cv.clientWidth, H=cv.clientHeight; if (!W) return;
+  if (cv.width!==W*r){ cv.width=W*r; cv.height=H*r; } const x=cv.getContext("2d"); x.setTransform(r,0,0,r,0,0); x.clearRect(0,0,W,H);
+  x.strokeStyle="#26303c"; for (let i=0;i<=4;i++){ const y=4+(H-8)*i/4; x.beginPath(); x.moveTo(0,y); x.lineTo(W,y); x.stroke(); }
+  const on = chans.filter(c=>sel.has(c.k)).slice(0,6); const leg=[];
+  on.forEach((c,i)=>{ const h=hist[c.k]; if (!h||h.length<2) return; x.strokeStyle=COL[i]; x.lineWidth=2; x.beginPath();
+    h.forEach(([t,v],j)=>{ const px=W-(T-t)/60*W, py=4+(H-8)*(1-Math.max(0,Math.min(1,(v-c.lo)/(c.hi-c.lo)))); j?x.lineTo(px,py):x.moveTo(px,py); }); x.stroke();
+    leg.push(`<span style="color:${COL[i]}">■</span> ${esc(c.l)} ${h[h.length-1][1].toFixed(c.dp)} ${esc(c.u)}`); });
+  $("leg").innerHTML = leg.join(" &nbsp; ");
+}
+
+/* ===================== snapshots ===================== */
+function didList(){ const imp = store.get("dids",null); if (imp && (!vin || imp.vin===vin)) return imp.ids; return (!vin || vin==="WV1ZZZ7HZKH007940") ? T6_DIDS : KNOWN_IDS; }
+async function snapshot(full){
+  const ids = full ? didList() : KNOWN_IDS; const snap = {time:nowIso(), vin, dids:{}};
+  await car.target(ENGINE);
+  const km = await car.pid(0x31); if (km && km.length>=2) snap.km_since_clear = u(km,0,2);
+  const mn = await car.pid(0x4E); if (mn && mn.length>=2) snap.min_since_clear = u(mn,0,2);
+  const iu = await car.req("0908",4000); if (iu.ok && iu.b.length>6) snap.ign_cycles = u(iu.b,5,2);
+  let done=0; const t0=performance.now();
+  for (const id of ids){
+    let v; try { v = await car.did(id); } catch(e){ if (!await reconnect()) throw e; await car.target(ENGINE); v = await car.did(id); }
+    if (v) snap.dids[id] = b2hex(v);
+    done++; $("sProg").style.width = (done/ids.length*100)+"%";
+    if (done%10===0) $("sMsg").textContent = `${done} of ${ids.length} IDs · ${Object.keys(snap.dids).length} answered · ${((performance.now()-t0)/done*(ids.length-done)/1000).toFixed(0)} s left`;
+  }
+  snap.kind = full ? "full" : "quick";
+  const all = store.get("snaps",[]); all.push(snap); store.set("snaps", all);
+  $("sMsg").textContent = `Saved ${full?"full":"quick"} snapshot: ${Object.keys(snap.dids).length} IDs, km since clear ${snap.km_since_clear ?? "–"}, ignition cycles ${snap.ign_cycles ?? "–"}.`;
+  renderKnown(); return snap;
+}
+$("bQuick").onclick = () => guarded("Quick snapshot…", () => snapshot(false));
+$("bFull").onclick = () => guarded("Full snapshot…", () => snapshot(true));
+function knownVals(s){ const o={}; KNOWN.forEach((k,i)=>{ const h=s?.dids?.[k[0]]; try { o[i] = h ? k[4](hex2b(h)) : null; } catch(e){ o[i]=null; } }); return o; }
+function renderKnown(){
+  const all = store.get("snaps",[]).filter(s=>!vin || !s.vin || s.vin===vin);
+  if (!all.length){ $("known").innerHTML = `<tr><td class="muted">No snapshots yet.</td></tr>`; $("since").textContent=""; return; }
+  const a = all[all.length-1], b = all.length>1 ? all[all.length-2] : null, va=knownVals(a), vb=b?knownVals(b):{};
+  $("known").innerHTML = `<tr><th>What</th><th class="n">Now</th><th class="n">Change</th><th></th></tr>` + KNOWN.map((k,i)=>{
+    const v=va[i], p=vb[i], ch = (typeof v==="number" && typeof p==="number") ? (v-p>=0?"+":"")+(+(v-p).toFixed(1)) : "";
+    return `<tr><td>${esc(k[1])}<div class="muted">${esc(k[0])}</div></td><td class="n">${v==null?"–":esc(v.toLocaleString())} ${esc(k[2])}</td><td class="n">${esc(ch)}</td><td><span class="tag ${k[3]}">${k[3]==="c"?"confirmed":"suspected"}</span></td></tr>`; }).join("");
+  let msg = `Latest: ${a.time} (${a.kind||"full"}).`;
+  if (b){ const km = (va[0]??0)-(vb[0]??0), L=(va[6]??0)-(vb[6]??0);
+    msg += ` Since ${b.time}: ${km} km, ${(va[2]??0)-(vb[2]??0)} starts` + (km>20 && L>0 ? `, fuel counter ${L.toFixed(1)} L ≈ ${(L/km*100).toFixed(1)} L/100 km (suspected scale)` : "") + "."; }
+  $("since").textContent = msg;
+}
+
+/* ===================== fuel ===================== */
+$("bFill").onclick = async () => {
+  const L = parseFloat($("fL").value); if (!(L>0)) return toast("Enter the litres first");
+  const fill = {time:nowIso(), litres:L, cost:parseFloat($("fCost").value)||null, note:$("fNote").value.trim(), full:$("fFull").checked, km:parseFloat($("fKm").value)||null, counter:null, vin};
+  if (car && !busy){ await guarded("Reading odometer…", async () => { const s = await snapshot(false); const v=knownVals(s); if (!fill.km) fill.km=v[0]; fill.counter=v[6]; }); }
+  if (!fill.km) return toast("Enter the odometer, or connect to read it");
+  const all = store.get("fills",[]); all.push(fill); store.set("fills", all);
+  for (const id of ["fL","fKm","fCost","fNote"]) $(id).value=""; toast("Fill-up saved"); renderFills();
+};
+function renderFills(){
+  const f = store.get("fills",[]);
+  if (!f.length){ $("fills").innerHTML = `<tr><td class="muted">No fill-ups yet.</td></tr>`; return; }
+  $("fills").innerHTML = `<tr><th>Date</th><th class="n">Km</th><th class="n">Litres</th><th class="n">L/100 km</th><th class="n">Counter check</th></tr>` + f.map((x,i)=>{
+    const p=f[i-1]; let eco="", chk="";
+    if (p && x.full && p.full && x.km>p.km){ eco=(x.litres/(x.km-p.km)*100).toFixed(1); if (x.counter!=null && p.counter!=null) chk=((x.counter-p.counter)/x.litres).toFixed(2); }
+    return `<tr><td>${esc(x.time.slice(0,10))}${x.note?`<div class="muted">${esc(x.note)}</div>`:""}</td><td class="n">${esc(x.km)}</td><td class="n">${x.litres.toFixed(2)}${x.full?"":" (part)"}</td><td class="n">${eco}</td><td class="n">${chk}</td></tr>`; }).join("");
+}
+
+/* ===================== codes & info ===================== */
+$("bCodes").onclick = () => guarded("Reading codes…", async () => {
+  const out=[]; await car.target(ENGINE);
+  for (const [m,label] of [["03","Stored (OBD)"],["07","Pending (OBD)"]]){
+    const {lines} = parse(await car.q(m,4000)); const codes=[];
+    for (const l of lines){ const i=l.indexOf(m==="03"?"43":"47"); if (i<0) continue; let d=l.slice(i+2); if ("6789".includes(car.dpn)) d=d.slice(2);
+      for (let j=0;j+4<=d.length;j+=4){ const w=d.slice(j,j+4); if (w!=="0000"){ const a=parseInt(w.slice(0,2),16); codes.push("PCBU"[a>>6]+((a>>4)&3)+w.slice(1)); } } }
+    out.push(`<p><b>${label}:</b> ${codes.length ? codes.map(c=>`<span class="code">${esc(c)}</span>`).join(" ") : "none"}</p>`);
+  }
+  for (const [name,addr] of [["Engine",ENGINE],["DSG",DSG]]){
+    await car.target(addr); const r = await car.req("1902FF",4000);
+    if (!r.ok){ out.push(`<p><b>${name} fault memory:</b> ${r.nrc ? "refused" : "no answer (not fitted?)"}</p>`); continue; }
+    const recs=[]; for (let i=3;i+3<r.b.length;i+=4) recs.push(`<li><span class="code">${esc(dtc(r.b[i],r.b[i+1])+"-"+h2(r.b[i+2]))}</span> <span class="muted">${esc(dtcStatus(r.b[i+3]))}</span></li>`);
+    out.push(`<p><b>${name} fault memory:</b> ${recs.length ? "" : "no codes"}</p>${recs.length?`<ul>${recs.join("")}</ul>`:""}`);
+  }
+  car.cur=null; $("codeOut").innerHTML = out.join("") + `<p class="muted">Read ${esc(nowIso().replace("T"," "))}. Read only: clear codes with your workshop tool.</p>`;
+});
+$("bInfo").onclick = () => guarded("Reading info…", async () => {
+  const rows=[]; await car.target(ENGINE);
+  rows.push(["VIN", vin||"–"], ["Protocol", car.proto||"–"], ["Adapter voltage", await car.q("ATRV")]);
+  const rd = await car.pid(0x01); if (rd && rd.length>=4){ const [a,b,c,d]=rd; rows.push(["Engine light", a&0x80?"ON":"off"], ["Emission codes stored", a&0x7f]);
+    const names=["catalyst","heated cat","evap","secondary air","","O2 sensor","O2 heater","EGR/VVT"]; const nc=[];
+    [["misfire",0],["fuel system",1],["components",2]].forEach(([n,bit])=>{ if (b&(1<<bit)) nc.push(n+(b&(1<<(bit+4))?" ✗":" ✓")); });
+    names.forEach((n,i)=>{ if (n && c&(1<<i)) nc.push(n+(d&(1<<i)?" ✗":" ✓")); }); rows.push(["Readiness", nc.join(", ")]); }
+  for (const [p,l,unit] of [[0x31,"Km since codes cleared","km"],[0x30,"Warm-ups since cleared",""],[0x21,"Km with engine light on","km"]]){ const d=await car.pid(p); if (d) rows.push([l, u(d,0,PLEN(p))+" "+unit]); }
+  const iu = await car.req("0908",4000); if (iu.ok && iu.b.length>6){ const v=[]; for (let i=3;i+1<iu.b.length;i+=2) v.push(u(iu.b,i,2));
+    rows.push(["Ignition cycles (ECU)", v[1]], ["Qualifying drive cycles", v[0]], ["Catalyst monitor", `${v[2]} of ${v[3]}`], ["Front O2 monitor", `${v[6]} of ${v[7]}`]); }
+  for (const [id,l] of [["F187","Part number"],["F189","Software"],["F197","System"],["F1AD","Engine code"],["F19E","Data set"]]){ const v=await car.did(id); if (v) rows.push([l, asciiOf(v) || b2hex(v)]); }
+  $("infoT").innerHTML = rows.map(r=>`<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join("");
+});
+
+/* ===================== data ===================== */
+function renderData(){
+  const s=store.get("snaps",[]), f=store.get("fills",[]), imp=store.get("dids",null);
+  $("dataSum").textContent = `${s.length} snapshots, ${f.length} fill-ups, live log ${logRows.length} rows.`;
+  $("didSum").textContent = imp ? `Imported list: ${imp.ids.length} IDs for ${imp.vin}. The built-in T6 list (${T6_DIDS.length} IDs) is used for WV1ZZZ7HZKH007940.` : `Built-in list: ${T6_DIDS.length} IDs from the T6 sweep. Other cars do quick snapshots until you import their sweep file.`;
+}
+async function share(name, text, type){
+  const file = new File([text], name, {type});
+  try { if (navigator.canShare?.({files:[file]})){ await navigator.share({files:[file], title:name}); return; } } catch(e){ if (e.name==="AbortError") return; }
+  const a=document.createElement("a"); a.href=URL.createObjectURL(file); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+const stamp = () => nowIso().replace(/[-:]/g,"").replace("T","_");
+$("eSnap").onclick = () => { const s=store.get("snaps",[]); if (!s.length) return toast("No snapshots yet");
+  share(`${(vin||s[s.length-1].vin||"car")}_engine_snapshots_phone_${stamp()}.jsonl`, s.map(x=>JSON.stringify({time:x.time,dids:x.dids,km_since_clear:x.km_since_clear,ign_cycles:x.ign_cycles,min_since_clear:x.min_since_clear,kind:x.kind})).join("\n")+"\n", "application/json"); };
+$("eFill").onclick = () => { const f=store.get("fills",[]); if (!f.length) return toast("No fill-ups yet");
+  share(`fillups_${stamp()}.csv`, "time,km,litres,full,cost,fuel_counter_L,note\n"+f.map(x=>[x.time,x.km,x.litres,x.full,x.cost??"",x.counter??"",'"'+(x.note||"").replace(/"/g,"'")+'"'].join(",")).join("\n"), "text/csv"); };
+$("eLog").onclick = () => { if (!logRows.length) return toast("Nothing recorded yet");
+  share(`obd_phone_${stamp()}.csv`, ["timestamp,elapsed_s,"+logRows.cols.join(","), ...logRows.map(r=>r.join(","))].join("\n"), "text/csv"); };
+$("impDids").onchange = async e => { const f=e.target.files[0]; if (!f) return;
+  try { const j=JSON.parse(await f.text()); const ids=Object.keys(j.dids||{}).sort(); if (!ids.length) throw new Error();
+    store.set("dids",{vin:j.vin||"",ids}); toast(`Imported ${ids.length} IDs for ${j.vin||"this car"}`); renderData(); } catch(_){ toast("That isn't a sweep file (…_dids.json)"); } };
+let armed=false;
+$("bClear").onclick = () => { if (!armed){ armed=true; $("bClear").textContent="Tap again to delete everything"; $("clearMsg").textContent="This deletes snapshots and fill-ups on this phone. Export first if you need them."; setTimeout(()=>{armed=false;$("bClear").textContent="Delete all saved data";$("clearMsg").textContent="";},5000); return; }
+  for (const k of ["snaps","fills","dids"]) store.set(k, k==="dids"?null:[]); armed=false; $("bClear").textContent="Delete all saved data"; $("clearMsg").textContent="Deleted."; renderData(); };
+
+if (!navigator.bluetooth) $("st").textContent = "No Web Bluetooth here: use Chrome on Android (https)";
+renderKnown(); renderFills(); renderData();
+}
+</script>
+</body></html>
