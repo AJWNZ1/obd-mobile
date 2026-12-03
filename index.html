@@ -25,7 +25,8 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,Roboto,"Segoe UI",sans-serif;overflow-x:clip;padding-bottom:40px}
 header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 14px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-h1{font-size:19px;margin:0 auto 0 0;font-weight:700}
+h1{font-size:19px;margin:0 auto 0 0;font-weight:700;display:flex;align-items:center;gap:9px}
+.logo{width:30px;height:30px;flex:none;border-radius:50%;box-shadow:0 0 0 1px var(--line)}
 .pill{font-size:13px;padding:4px 10px;border-radius:99px;background:var(--line);color:var(--dim)}
 .pill.ok{background:#123522;color:var(--ok)}.pill.bad{background:#3a1513;color:var(--bad)}.pill.busy{background:#3a2a08;color:var(--acc)}
 button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
@@ -64,7 +65,7 @@ input,select{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 
 @media(prefers-reduced-motion:reduce){.prog i{transition:none}}
 </style></head><body>
 <header>
-  <div class="row"><h1>OBD Mobile</h1><span id="st" class="pill">Not connected</span></div>
+  <div class="row"><h1><svg class="logo" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#16181B"/><path d="M179.5 67.1 A86 86 0 0 1 160.8 160.8" stroke="#F26B1D" stroke-width="10" fill="none"/><path d="M43.4 156.6 A80 80 0 1 1 156.6 156.6" stroke="#F3F1EC" stroke-width="9" fill="none" stroke-dasharray="2 26"/><line x1="106" y1="96" x2="166" y2="86" stroke="#F3F1EC" stroke-width="11" stroke-linecap="round"/><ellipse cx="78" cy="120" rx="34" ry="26" fill="#F26B1D"/><circle cx="98" cy="100" r="15" fill="#F26B1D"/><g stroke="#F26B1D" stroke-width="7" stroke-linecap="round"><line x1="72" y1="143" x2="70" y2="160"/><line x1="88" y1="143" x2="90" y2="160"/></g></svg>OBD Mobile</h1><span id="st" class="pill">Not connected</span></div>
   <div class="row" style="margin-top:8px">
     <button id="bConn" class="pri">Connect adapter</button>
     <button id="bAll">All devices</button><button id="bDemo">Demo</button>
