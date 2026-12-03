@@ -1,0 +1,69 @@
+name: Submit ECU data
+description: Share snapshots from OBD Mobile to help decode values for more cars
+title: "ECU data: [make model year], ECU [part number]"
+labels: ["ecu-data"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping decode more ECUs!
+
+        **Your vehicle's identity stays private.** Make your file with **Data → Share for decoding** in OBD Mobile. It removes the VIN, ECU serial numbers, production data and workshop codes on your phone, then checks the VIN isn't left anywhere in the file. What remains is the ECU part number, odometer readings and engine data.
+
+        Please **don't** attach a plain snapshot export, a screenshot showing your VIN or number plate, or anything else that identifies you. This page is public.
+  - type: input
+    id: vehicle
+    attributes:
+      label: Make and model
+      placeholder: VW Transporter T6
+    validations:
+      required: true
+  - type: input
+    id: year_engine
+    attributes:
+      label: Year, engine and gearbox
+      placeholder: 2018, 2.0 TSI (CJKB), 6-speed manual
+    validations:
+      required: true
+  - type: input
+    id: ecu
+    attributes:
+      label: Engine ECU part number
+      description: Shown in OBD Mobile under Info → Part number, and inside the share file.
+      placeholder: 06J906021AC
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened between snapshots
+      description: Drives (km, roads), engine starts, idling, fill-ups (litres, filled to the click?), anything unusual.
+      placeholder: |
+        Snapshot 1: ignition on, engine off, at home.
+        Drove 340 km, mostly motorway, 3 starts.
+        Filled 58.37 L to the click.
+        Snapshot 2: ignition on, engine off.
+    validations:
+      required: true
+  - type: textarea
+    id: dash
+    attributes:
+      label: What the dash showed
+      description: Odometer, trip distance, average fuel use, engine hours, service reminders... anything to check decoded values against.
+      placeholder: Odometer 171,045 km. Trip 9.6 L/100 km.
+  - type: textarea
+    id: files
+    attributes:
+      label: Share file
+      description: Drag the `ecu_data_….json` file here. If GitHub won't accept it, zip it first. You can add live log CSVs too.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I made the file with "Share for decoding" (VIN and serial numbers removed), and nothing I've posted shows my VIN or number plate.
+          required: true
+        - label: I'm happy for this data to be used, publicly, to improve the tool's decoded values.
+          required: true
